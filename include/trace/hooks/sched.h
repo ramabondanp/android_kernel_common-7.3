@@ -40,6 +40,10 @@ DECLARE_RESTRICTED_HOOK(android_rvh_can_migrate_task,
 	TP_PROTO(struct task_struct *p, int dst_cpu, int *can_migrate),
 	TP_ARGS(p, dst_cpu, can_migrate), 1);
 
+DECLARE_RESTRICTED_HOOK(android_rvh_find_new_ilb,
+	TP_PROTO(struct cpumask *nohz_idle_cpus_mask, int *new_ilb),
+	TP_ARGS(nohz_idle_cpus_mask, new_ilb), 1);
+
 DECLARE_RESTRICTED_HOOK(android_rvh_find_lowest_rq,
 	TP_PROTO(struct task_struct *sched_ctx, struct task_struct *exec_ctx,
 		 struct cpumask *local_cpu_mask, int ret, int *lowest_cpu),
