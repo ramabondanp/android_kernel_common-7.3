@@ -7,6 +7,12 @@
 #define _TRACE_HOOK_CGROUP_H
 #include <trace/hooks/vendor_hooks.h>
 
+struct cgroup;
+struct task_struct;
+DECLARE_HOOK(android_vh_cgroup_set_task,
+	TP_PROTO(int ret, struct cgroup *cgrp, struct task_struct *task, bool threadgroup),
+	TP_ARGS(ret, cgrp, task, threadgroup));
+
 struct cgroup_taskset;
 struct cgroup_subsys;
 struct cgroup_subsys_state;
