@@ -184,6 +184,7 @@ enum {
 #if IS_ENABLED(CONFIG_ANDROID_BINDER_IPC_RUST)
 #include "../../drivers/android/binder/rust_binder.h"
 #include "../../drivers/android/binder/rust_binder_events.h"
+#include "../../drivers/android/binder/rust_binder_hooks.h"
 #endif
 
 #ifdef CONFIG_ASHMEM_RUST
