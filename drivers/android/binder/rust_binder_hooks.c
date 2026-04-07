@@ -13,7 +13,7 @@
 #include <trace/hooks/vendor_hooks.h>
 #include <linux/tracepoint.h>
 
-#include "rust_binder_hooks.h"
+#include <trace/hooks/rust_binder.h>
 
 /*
  * Export tracepoints that act as a bare tracehook (ie: have no trace event
