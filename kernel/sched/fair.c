@@ -10415,6 +10415,8 @@ again:
 		goto again;
 
 	p = task_of(se);
+
+	trace_android_rvh_replace_next_task_fair(rq, &p, rq->donor);
 	return p;
 
 idle:
