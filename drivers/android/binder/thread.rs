@@ -1724,6 +1724,9 @@ impl Thread {
             )
         };
 
+        if use_proc_queue {
+            crate::trace::oneway_end(&self.task);
+        }
         crate::trace::trace_wait_for_work(use_proc_queue, has_transaction, thread_todo);
 
         let getter = if use_proc_queue {
@@ -1847,8 +1850,17 @@ impl Thread {
         }
     }
 
+    pub(crate) fn oneway_received(&self, leader: &Task, cookie: u32) {
+        crate::trace::oneway_receive(leader, &self.task, cookie);
+        // A concurrent release may have cleaned up before the delivery callback.
+        if self.inner.lock().is_dead {
+            crate::trace::oneway_end(&self.task);
+        }
+    }
+
     pub(crate) fn release(self: &Arc<Self>) {
         self.inner.lock().is_dead = true;
+        crate::trace::oneway_end(&self.task);
 
         self.unwind_transaction_stack();
 

@@ -41,6 +41,12 @@ declare_trace! {
         stack: bool,
         local_work: bool,
     );
+    unsafe fn android_vh_rust_binder_oneway(
+        sender: *mut task_struct,
+        leader: *mut task_struct,
+        receiver: *mut task_struct,
+        cookie: *mut u32,
+    );
     unsafe fn binder_wait_for_work(proc_work: bool, transaction_stack: bool, thread_todo: bool);
     unsafe fn binder_transaction(reply: bool, t: rust_binder_transaction, thread: *mut task_struct);
     unsafe fn binder_transaction_received(t: rust_binder_transaction);
@@ -181,4 +187,37 @@ pub(crate) fn vendor_alloc(to: &Task, size: usize, remaining: usize) {
 pub(crate) fn vendor_pending(to: &Task, sync: bool, stack: bool, local: bool) {
     // SAFETY: The process snapshot holds the task reference.
     unsafe { android_vh_rust_binder_pending(to.as_ptr(), sync, stack, local) }
+}
+
+pub(crate) fn oneway_send(sender: &Task, leader: &Task) -> u32 {
+    let mut cookie = 0;
+    // SAFETY: The tasks and cookie live through the hook. No receiver is selected yet.
+    unsafe {
+        android_vh_rust_binder_oneway(
+            sender.as_ptr(),
+            leader.as_ptr(),
+            ptr::null_mut(),
+            &mut cookie,
+        )
+    };
+    cookie
+}
+
+pub(crate) fn oneway_receive(leader: &Task, receiver: &Task, mut cookie: u32) {
+    // SAFETY: The process and thread own the task references. The cookie is borrowed.
+    unsafe {
+        android_vh_rust_binder_oneway(
+            ptr::null_mut(),
+            leader.as_ptr(),
+            receiver.as_ptr(),
+            &mut cookie,
+        )
+    }
+}
+
+pub(crate) fn oneway_end(receiver: &Task) {
+    // SAFETY: The thread holds the task even on remote release. Only the receiver is set.
+    unsafe {
+        android_vh_rust_binder_oneway(ptr::null_mut(), ptr::null_mut(), receiver.as_ptr(), &mut 0)
+    }
 }
