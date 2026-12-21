@@ -26,3 +26,5 @@ EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_rust_binder_release_priority);
 EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_rust_binder_trans);
 EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_rust_binder_reply);
 EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_rust_binder_alloc);
+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_rust_binder_pending);
+EXPORT_SYMBOL_GPL(rust_binder_scan_pending);
