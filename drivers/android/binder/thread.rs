@@ -551,6 +551,15 @@ impl Thread {
         self.inner.lock().current_transaction = Some(transaction);
     }
 
+    pub(crate) fn vendor_pending(&self) -> (bool, bool) {
+        let inner = self.inner.lock();
+        let incoming = inner
+            .current_transaction
+            .as_ref()
+            .is_some_and(|t| !core::ptr::eq(self, t.from.as_ref()));
+        (incoming, !inner.work_list.is_empty())
+    }
+
     pub(crate) fn has_current_transaction(&self) -> bool {
         self.inner.lock().current_transaction.is_some()
     }
