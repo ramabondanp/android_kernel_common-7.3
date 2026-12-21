@@ -35,6 +35,12 @@ declare_trace! {
     );
     unsafe fn android_vh_rust_binder_reply(from: *mut task_struct, to: *mut task_struct, code: u32);
     unsafe fn android_vh_rust_binder_alloc(to: *mut task_struct, size: usize, remaining: usize);
+    unsafe fn android_vh_rust_binder_pending(
+        to: *mut task_struct,
+        sync_only: bool,
+        stack: bool,
+        local_work: bool,
+    );
     unsafe fn binder_wait_for_work(proc_work: bool, transaction_stack: bool, thread_todo: bool);
     unsafe fn binder_transaction(reply: bool, t: rust_binder_transaction, thread: *mut task_struct);
     unsafe fn binder_transaction_received(t: rust_binder_transaction);
@@ -170,4 +176,9 @@ pub(crate) fn vendor_message(from: &Task, to: &Task, info: &crate::transaction::
 pub(crate) fn vendor_alloc(to: &Task, size: usize, remaining: usize) {
     // SAFETY: The target process holds the group leader throughout the call.
     unsafe { android_vh_rust_binder_alloc(to.as_ptr(), size, remaining) }
+}
+
+pub(crate) fn vendor_pending(to: &Task, sync: bool, stack: bool, local: bool) {
+    // SAFETY: The process snapshot holds the task reference.
+    unsafe { android_vh_rust_binder_pending(to.as_ptr(), sync, stack, local) }
 }
