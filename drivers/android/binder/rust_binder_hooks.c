@@ -21,3 +21,5 @@
  */
 EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_rust_binder_set_priority);
 EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_rust_binder_restore_priority);
+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_rust_binder_inherit_priority);
+EXPORT_TRACEPOINT_SYMBOL_GPL(android_vh_rust_binder_release_priority);

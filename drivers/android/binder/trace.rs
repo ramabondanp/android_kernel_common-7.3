@@ -19,6 +19,12 @@ declare_trace! {
     unsafe fn binder_write_done(ret: c_int);
     unsafe fn android_vh_rust_binder_set_priority(tr: rust_binder_transaction, t: *mut task_struct);
     unsafe fn android_vh_rust_binder_restore_priority(task: *mut task_struct);
+    unsafe fn android_vh_rust_binder_inherit_priority(
+        from: *mut task_struct,
+        to: *mut task_struct,
+        state: *mut u32,
+    );
+    unsafe fn android_vh_rust_binder_release_priority(task: *mut task_struct, state: u32);
     unsafe fn binder_wait_for_work(proc_work: bool, transaction_stack: bool, thread_todo: bool);
     unsafe fn binder_transaction(reply: bool, t: rust_binder_transaction, thread: *mut task_struct);
     unsafe fn binder_transaction_received(t: rust_binder_transaction);
@@ -118,4 +124,16 @@ pub(crate) fn trace_command(cmd: u32) {
 pub(crate) fn trace_return(ret: u32) {
     // SAFETY: This function is always safe to call.
     unsafe { binder_return(ret) }
+}
+
+pub(crate) fn vendor_set(from: &Task, to: &Task) -> u32 {
+    let mut state = 0;
+    // SAFETY: Both tasks and the stack-local state live through the synchronous callback.
+    unsafe { android_vh_rust_binder_inherit_priority(from.as_ptr(), to.as_ptr(), &mut state) };
+    state
+}
+
+pub(crate) fn vendor_restore(to: &Task, state: u32) {
+    // SAFETY: The receiving thread holds the task even on remote release.
+    unsafe { android_vh_rust_binder_release_priority(to.as_ptr(), state) }
 }
