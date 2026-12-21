@@ -150,6 +150,7 @@ pub(crate) struct Transaction {
     sender_euid: Kuid,
     txn_security_ctx_off: Option<usize>,
     start_time: Instant<Monotonic>,
+    vendor_state: Atomic<u32>,
     set_priority_called: AtomicFlag,
     priority: BinderPriority,
     #[pin]
@@ -230,6 +231,7 @@ impl Transaction {
                 BinderPriority::default(),
                 "Transaction::saved_priority"
             ),
+            vendor_state: Atomic::new(0),
             set_priority_called: AtomicFlag::new(false),
         }))?)
     }
@@ -272,6 +274,7 @@ impl Transaction {
                 BinderPriority::default(),
                 "Transaction::saved_priority"
             ),
+            vendor_state: Atomic::new(0),
             set_priority_called: AtomicFlag::new(false),
         }))?)
     }
@@ -294,6 +297,14 @@ impl Transaction {
             seq_print!(m, " node {}", target_node.debug_id);
         }
         seq_print!(m, " size {}:{}\n", self.data_size, self.offsets_size);
+    }
+
+    pub(crate) fn restore_vendor(&self, receiver: &Thread) {
+        // A reply and an unwind cannot both own a popped stack entry.
+        let state = self.vendor_state.xchg(0, Relaxed);
+        if state != 0 {
+            crate::trace::vendor_restore(&receiver.task, state);
+        }
     }
 
     pub(crate) fn saved_priority(&self) -> BinderPriority {
@@ -580,6 +591,10 @@ impl DeliverToRead for Transaction {
         // When this is not a reply and not a oneway transaction, update `current_transaction`. If
         // it's a reply, `current_transaction` has already been updated appropriately.
         if self.target_node.is_some() && tr_sec.transaction_data.flags & TF_ONE_WAY == 0 {
+            // Only a successfully delivered synchronous request has a matching
+            // pop. Run outside Binder locks, before publishing the stack entry.
+            let state = crate::trace::vendor_set(&self.from.task, &thread.task);
+            self.vendor_state.store(state, Relaxed);
             thread.set_current_transaction(self);
         }
 
