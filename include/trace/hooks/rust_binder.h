@@ -47,6 +47,13 @@ DECLARE_HOOK(android_vh_rust_binder_alloc,
 	TP_PROTO(struct task_struct *to, size_t size, size_t remaining),
 	TP_ARGS(to, size, remaining));
 
+DECLARE_HOOK(android_vh_rust_binder_pending,
+	TP_PROTO(struct task_struct *to, bool sync_only, bool stack, bool local_work),
+	TP_ARGS(to, sync_only, stack, local_work));
+
+/* Process context only. Snapshot callbacks run outside Binder locks. */
+int rust_binder_scan_pending(u32 uid, bool sync_only);
+
 #endif /* _RUST_BINDER_HOOK_H */
 
 /* This part must be outside protection */
