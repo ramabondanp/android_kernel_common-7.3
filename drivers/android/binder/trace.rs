@@ -25,6 +25,16 @@ declare_trace! {
         state: *mut u32,
     );
     unsafe fn android_vh_rust_binder_release_priority(task: *mut task_struct, state: u32);
+    unsafe fn android_vh_rust_binder_trans(
+        from: *mut task_struct,
+        to: *mut task_struct,
+        oneway: bool,
+        code: u32,
+        buffer: *const kernel::ffi::c_void,
+        size: usize,
+    );
+    unsafe fn android_vh_rust_binder_reply(from: *mut task_struct, to: *mut task_struct, code: u32);
+    unsafe fn android_vh_rust_binder_alloc(to: *mut task_struct, size: usize, remaining: usize);
     unsafe fn binder_wait_for_work(proc_work: bool, transaction_stack: bool, thread_todo: bool);
     unsafe fn binder_transaction(reply: bool, t: rust_binder_transaction, thread: *mut task_struct);
     unsafe fn binder_transaction_received(t: rust_binder_transaction);
@@ -136,4 +146,28 @@ pub(crate) fn vendor_set(from: &Task, to: &Task) -> u32 {
 pub(crate) fn vendor_restore(to: &Task, state: u32) {
     // SAFETY: The receiving thread holds the task even on remote release.
     unsafe { android_vh_rust_binder_release_priority(to.as_ptr(), state) }
+}
+
+pub(crate) fn vendor_message(from: &Task, to: &Task, info: &crate::transaction::TransactionInfo) {
+    // SAFETY: Tasks are borrowed for the call. The buffer is a userspace address
+    // in the calling process and must only be accessed via uaccess.
+    unsafe {
+        if info.is_reply {
+            android_vh_rust_binder_reply(from.as_ptr(), to.as_ptr(), info.code);
+        } else {
+            android_vh_rust_binder_trans(
+                from.as_ptr(),
+                to.as_ptr(),
+                info.is_oneway(),
+                info.code,
+                info.data_ptr.as_const_ptr(),
+                info.data_size,
+            );
+        }
+    }
+}
+
+pub(crate) fn vendor_alloc(to: &Task, size: usize, remaining: usize) {
+    // SAFETY: The target process holds the group leader throughout the call.
+    unsafe { android_vh_rust_binder_alloc(to.as_ptr(), size, remaining) }
 }
