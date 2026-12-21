@@ -36,6 +36,17 @@ DECLARE_HOOK(android_vh_rust_binder_inherit_priority,
 DECLARE_HOOK(android_vh_rust_binder_release_priority,
 	TP_PROTO(struct task_struct *task, u32 state), TP_ARGS(task, state));
 
+DECLARE_HOOK(android_vh_rust_binder_trans,
+	TP_PROTO(struct task_struct *from, struct task_struct *to, bool oneway,
+		 u32 code, const void __user *buffer, size_t size),
+	TP_ARGS(from, to, oneway, code, buffer, size));
+DECLARE_HOOK(android_vh_rust_binder_reply,
+	TP_PROTO(struct task_struct *from, struct task_struct *to, u32 code),
+	TP_ARGS(from, to, code));
+DECLARE_HOOK(android_vh_rust_binder_alloc,
+	TP_PROTO(struct task_struct *to, size_t size, size_t remaining),
+	TP_ARGS(to, size, remaining));
+
 #endif /* _RUST_BINDER_HOOK_H */
 
 /* This part must be outside protection */
