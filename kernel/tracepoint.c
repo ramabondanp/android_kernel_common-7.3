@@ -9,6 +9,7 @@
 #include <linux/list.h>
 #include <linux/rcupdate.h>
 #include <linux/tracepoint.h>
+#include <linux/android_rvh.h>
 #include <linux/err.h>
 #include <linux/slab.h>
 #include <linux/sched/signal.h>
@@ -941,4 +942,69 @@ int android_rvh_probe_register(struct tracepoint *tp, void *probe, void *data)
 	return ret;
 }
 EXPORT_SYMBOL_GPL(android_rvh_probe_register);
+
+/*
+ * RVHs cannot be detached. Reserve every slot before publishing the first
+ * probe. The mutex excludes other registrations, but readers may observe
+ * individual hooks during publication. Callers must gate their callbacks.
+ */
+int android_rvh_probe_register_batch(const struct android_rvh_probe *hooks,
+				     unsigned int count)
+{
+	struct tracepoint_func *pending[8] = {};
+	unsigned int i, j;
+	int ret = -EINVAL;
+
+	if (!hooks || !count || count > ARRAY_SIZE(pending))
+		return -EINVAL;
+
+	mutex_lock(&tracepoints_mutex);
+	for (i = 0; i < count; i++) {
+		struct tracepoint *tp = hooks[i].tp;
+
+		if (!tp || !hooks[i].probe || !str_has_prefix(tp->name, "android_rvh_") ||
+		    (tp->ext && tp->ext->regfunc))
+			goto fail;
+		for (j = 0; j < i; j++)
+			if (hooks[j].tp == tp)
+				goto fail;
+
+		if (static_key_enabled(&tp->key)) {
+			if (tp->funcs[ANDROID_RVH_NR_PROBES_MAX - 1].func) {
+				ret = -EBUSY;
+				goto fail;
+			}
+			continue;
+		}
+		pending[i] = rvh_zalloc_funcs(ANDROID_RVH_NR_PROBES_MAX + 1);
+		if (!pending[i]) {
+			ret = -ENOMEM;
+			goto fail;
+		}
+		pending[i][0].func = hooks[i].probe;
+	}
+
+	for (i = 0; i < count; i++) {
+		struct tracepoint *tp = hooks[i].tp;
+
+		if (pending[i]) {
+			rcu_assign_pointer(tp->funcs, pending[i]);
+		} else {
+			for (j = 0; tp->funcs[j].func; j++)
+				;
+			WRITE_ONCE(tp->funcs[j].func, hooks[i].probe);
+		}
+		tracepoint_update_call(tp, tp->funcs);
+		static_branch_enable(&tp->key);
+	}
+	mutex_unlock(&tracepoints_mutex);
+	return 0;
+
+fail:
+	while (i)
+		kfree(pending[--i]);
+	mutex_unlock(&tracepoints_mutex);
+	return ret;
+}
+EXPORT_SYMBOL_GPL(android_rvh_probe_register_batch);
 #endif
