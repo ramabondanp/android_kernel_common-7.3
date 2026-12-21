@@ -17,8 +17,6 @@ declare_trace! {
     unsafe fn binder_ioctl_done(ret: c_int);
     unsafe fn binder_read_done(ret: c_int);
     unsafe fn binder_write_done(ret: c_int);
-    unsafe fn android_vh_rust_binder_set_priority(tr: rust_binder_transaction, t: *mut task_struct);
-    unsafe fn android_vh_rust_binder_restore_priority(task: *mut task_struct);
     unsafe fn binder_wait_for_work(proc_work: bool, transaction_stack: bool, thread_todo: bool);
     unsafe fn binder_transaction(reply: bool, t: rust_binder_transaction, thread: *mut task_struct);
     unsafe fn binder_transaction_received(t: rust_binder_transaction);
@@ -64,18 +62,6 @@ pub(crate) fn trace_write_done(ret: Result) {
 }
 
 #[inline]
-pub(crate) fn vh_set_priority(t: &Transaction, task: &Task) {
-    // SAFETY: The pointers to `t` and `task` are valid.
-    unsafe { android_vh_rust_binder_set_priority(raw_transaction(t), task.as_ptr()) }
-}
-
-#[inline]
-pub(crate) fn vh_restore_priority(task: &Task) {
-    // SAFETY: The pointer to `task` is valid.
-    unsafe { android_vh_rust_binder_restore_priority(task.as_ptr()) }
-}
-
-#[inline]
 pub(crate) fn trace_wait_for_work(proc_work: bool, transaction_stack: bool, thread_todo: bool) {
     // SAFETY: Always safe to call.
     unsafe { binder_wait_for_work(proc_work, transaction_stack, thread_todo) }
@@ -118,4 +104,53 @@ pub(crate) fn trace_command(cmd: u32) {
 pub(crate) fn trace_return(ret: u32) {
     // SAFETY: This function is always safe to call.
     unsafe { binder_return(ret) }
+}
+
+unsafe extern "C" {
+    fn rb_vendor_init() -> u32;
+    fn rb_vendor_set(from: *mut kernel::ffi::c_void, to: *mut kernel::ffi::c_void, state: u32) -> u32;
+    fn rb_vendor_restore(to: *mut kernel::ffi::c_void, state: u32);
+    fn rb_vendor_trans(from: *mut kernel::ffi::c_void, to: *mut kernel::ffi::c_void, oneway: bool,
+                       code: u32, data: *const kernel::ffi::c_void, size: usize);
+    fn rb_vendor_reply(from: *mut kernel::ffi::c_void, to: *mut kernel::ffi::c_void, code: u32);
+    fn rb_vendor_alloc(to: *mut kernel::ffi::c_void, size: usize, remaining: usize);
+    fn rb_vendor_pending(to: *mut kernel::ffi::c_void, sync: bool, stack: bool, local: bool);
+}
+
+pub(crate) fn vendor_init() -> u32 {
+    // SAFETY: No preconditions. The C shim owns the temporary state.
+    unsafe { rb_vendor_init() }
+}
+
+pub(crate) fn vendor_set(from: &Task, to: &Task, state: u32) -> u32 {
+    // SAFETY: Both references remain valid throughout the synchronous call.
+    unsafe { rb_vendor_set(from.as_ptr().cast(), to.as_ptr().cast(), state) }
+}
+
+pub(crate) fn vendor_restore(to: &Task, state: u32) {
+    // SAFETY: The receiving thread owns a reference to the task.
+    unsafe { rb_vendor_restore(to.as_ptr().cast(), state) }
+}
+
+pub(crate) fn vendor_message(from: &Task, to: &Task, info: &crate::transaction::TransactionInfo) {
+    // SAFETY: Tasks are borrowed for this call. The buffer is an untrusted
+    // userspace address in the calling process, accessed only via uaccess.
+    unsafe {
+        if info.is_reply {
+            rb_vendor_reply(from.as_ptr().cast(), to.as_ptr().cast(), info.code);
+        } else {
+            rb_vendor_trans(from.as_ptr().cast(), to.as_ptr().cast(), info.is_oneway(), info.code,
+                            info.data_ptr.as_const_ptr(), info.data_size);
+        }
+    }
+}
+
+pub(crate) fn vendor_alloc(to: &Task, size: usize, remaining: usize) {
+    // SAFETY: The target process holds a reference to its group leader.
+    unsafe { rb_vendor_alloc(to.as_ptr().cast(), size, remaining) }
+}
+
+pub(crate) fn vendor_pending(to: &Task, sync: bool, stack: bool, local: bool) {
+    // SAFETY: The process snapshot holds a reference to the task.
+    unsafe { rb_vendor_pending(to.as_ptr().cast(), sync, stack, local) }
 }
