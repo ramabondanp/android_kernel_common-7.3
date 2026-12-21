@@ -1076,11 +1076,13 @@ impl Process {
             ..ReserveNewArgs::default()
         };
 
-        let (new_alloc, addr) = loop {
+        let (new_alloc, addr, remaining) = loop {
             let mut inner = self.inner.lock();
             let mapping = inner.mapping.as_mut().ok_or_else(BinderError::new_dead)?;
             let alloc_request = match mapping.alloc.reserve_new(reserve_new_args)? {
-                ReserveNew::Success(new_alloc) => break (new_alloc, mapping.address),
+                ReserveNew::Success(new_alloc) => {
+                    break (new_alloc, mapping.address, mapping.alloc.free_oneway_space());
+                }
                 ReserveNew::NeedAlloc(request) => request,
             };
             drop(inner);
@@ -1088,6 +1090,9 @@ impl Process {
             reserve_new_args = alloc_request.make_alloc()?;
         };
 
+        if info.is_oneway() && !info.is_reply {
+            crate::trace::vendor_alloc(&self.task, size, remaining);
+        }
         info.oneway_spam_suspect = new_alloc.oneway_spam_detected;
         let res = Allocation::new(
             self.clone(),
