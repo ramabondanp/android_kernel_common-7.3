@@ -15,6 +15,16 @@ struct task_struct;
 /* All pointers are borrowed only for the duration of the callback. */
 DECLARE_HOOK(android_vh_rust_binder_transaction_init,
 	TP_PROTO(u32 *state), TP_ARGS(state));
+/*
+ * One-way transactions have no reply stack. On send, sender and leader
+ * are set and a subscriber may mark the transaction via cookie. On
+ * delivery, leader and receiver are set. On return to the pool or exit,
+ * only receiver is set. The cookie is private to the kernel.
+ */
+DECLARE_HOOK(android_vh_rust_binder_oneway,
+	TP_PROTO(struct task_struct *sender, struct task_struct *leader,
+		 struct task_struct *receiver, u32 *cookie),
+	TP_ARGS(sender, leader, receiver, cookie));
 DECLARE_HOOK(android_vh_rust_binder_set_priority,
 	TP_PROTO(struct task_struct *from, struct task_struct *to, u32 *state),
 	TP_ARGS(from, to, state));

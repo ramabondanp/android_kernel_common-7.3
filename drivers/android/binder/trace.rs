@@ -108,6 +108,12 @@ pub(crate) fn trace_return(ret: u32) {
 
 unsafe extern "C" {
     fn rb_vendor_init() -> u32;
+    fn rb_vendor_oneway(
+        sender: *mut kernel::ffi::c_void,
+        leader: *mut kernel::ffi::c_void,
+        receiver: *mut kernel::ffi::c_void,
+        cookie: u32,
+    ) -> u32;
     fn rb_vendor_set(from: *mut kernel::ffi::c_void, to: *mut kernel::ffi::c_void, state: u32) -> u32;
     fn rb_vendor_restore(to: *mut kernel::ffi::c_void, state: u32);
     fn rb_vendor_trans(from: *mut kernel::ffi::c_void, to: *mut kernel::ffi::c_void, oneway: bool,
@@ -115,6 +121,28 @@ unsafe extern "C" {
     fn rb_vendor_reply(from: *mut kernel::ffi::c_void, to: *mut kernel::ffi::c_void, code: u32);
     fn rb_vendor_alloc(to: *mut kernel::ffi::c_void, size: usize, remaining: usize);
     fn rb_vendor_pending(to: *mut kernel::ffi::c_void, sync: bool, stack: bool, local: bool);
+}
+
+pub(crate) fn oneway_send(sender: &Task, leader: &Task) -> u32 {
+    // SAFETY: Both tasks are held during the callback. No receiver is selected yet.
+    unsafe { rb_vendor_oneway(sender.as_ptr().cast(), leader.as_ptr().cast(), ptr::null_mut(), 0) }
+}
+
+pub(crate) fn oneway_receive(leader: &Task, receiver: &Task, cookie: u32) {
+    // SAFETY: The process and thread own the two borrowed task references.
+    unsafe {
+        rb_vendor_oneway(
+            ptr::null_mut(),
+            leader.as_ptr().cast(),
+            receiver.as_ptr().cast(),
+            cookie,
+        );
+    }
+}
+
+pub(crate) fn oneway_end(receiver: &Task) {
+    // SAFETY: The thread holds the task even on remote release.
+    unsafe { rb_vendor_oneway(ptr::null_mut(), ptr::null_mut(), receiver.as_ptr().cast(), 0) };
 }
 
 pub(crate) fn vendor_init() -> u32 {
