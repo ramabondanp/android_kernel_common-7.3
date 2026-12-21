@@ -33,6 +33,7 @@
 #include <linux/scs.h>
 #include <linux/mm.h>
 
+#include <asm/android_task.h>
 #include <asm/acpi.h>
 #include <asm/fixmap.h>
 #include <asm/cpu.h>
@@ -292,6 +293,13 @@ void *android_task_vendor_data(struct task_struct *p)
 	return p + 1;
 }
 EXPORT_SYMBOL_GPL(android_task_vendor_data);
+
+/* Capacity shared by ordinary tasks, excluding the fixed task_struct. */
+size_t android_task_vendor_data_size(void)
+{
+	return arch_task_struct_size - sizeof(struct task_struct);
+}
+EXPORT_SYMBOL_GPL(android_task_vendor_data_size);
 
 static int __init android_task_struct_size_setup(char *str)
 {
