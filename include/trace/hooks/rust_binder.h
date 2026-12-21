@@ -29,6 +29,13 @@ DECLARE_HOOK(android_vh_rust_binder_restore_priority,
 	TP_PROTO(struct task_struct *task),
 	TP_ARGS(task));
 
+/* Borrowed for one synchronous callback. State belongs to the transaction. */
+DECLARE_HOOK(android_vh_rust_binder_inherit_priority,
+	TP_PROTO(struct task_struct *from, struct task_struct *to, u32 *state),
+	TP_ARGS(from, to, state));
+DECLARE_HOOK(android_vh_rust_binder_release_priority,
+	TP_PROTO(struct task_struct *task, u32 state), TP_ARGS(task, state));
+
 #endif /* _RUST_BINDER_HOOK_H */
 
 /* This part must be outside protection */
