@@ -358,6 +358,15 @@ static inline bool lru_gen_is_old(struct lruvec *lruvec, int type, int gen)
 	       gen == lru_gen_from_seq(min_seq + 1);
 }
 
+/* Keep the 7.3 counter type while serializing lockless promotions. */
+static inline void lru_gen_add_pages(long *counter, long delta)
+{
+	long old = READ_ONCE(*counter);
+
+	do {
+	} while (!try_cmpxchg_relaxed(counter, &old, old + delta));
+}
+
 static inline void lru_gen_update_size(struct lruvec *lruvec, int type,
 				       struct folio *folio, int old_gen, int new_gen)
 {
@@ -370,9 +379,9 @@ static inline void lru_gen_update_size(struct lruvec *lruvec, int type,
 	VM_WARN_ON_ONCE(old_gen == -1 && new_gen == -1);
 
 	if (old_gen >= 0)
-		atomic_long_sub(delta, &lrugen->nr_pages[old_gen][type][zone]);
+		lru_gen_add_pages(&lrugen->nr_pages[old_gen][type][zone], -delta);
 	if (new_gen >= 0)
-		atomic_long_add(delta, &lrugen->nr_pages[new_gen][type][zone]);
+		lru_gen_add_pages(&lrugen->nr_pages[new_gen][type][zone], delta);
 }
 
 static inline unsigned long lru_gen_folio_seq(const struct lruvec *lruvec,
