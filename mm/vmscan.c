@@ -3679,6 +3679,12 @@ static int folio_inc_gen(struct lruvec *lruvec, struct folio *folio, int old_gen
 	return new_gen;
 }
 
+/*
+ * A promotion moves the same number of pages out of one generation and
+ * into another within one type and zone. The generation deltas therefore
+ * sum to zero. Recover generation zero at flush time and use its slot for
+ * activation deltas without growing the walk embedded in pg_data_t.
+ */
 static void update_batch_size(struct lru_gen_mm_walk *walk, struct folio *folio,
 			      int old_gen, int new_gen, int old_refs, int new_refs, int type)
 {
@@ -3690,13 +3696,15 @@ static void update_batch_size(struct lru_gen_mm_walk *walk, struct folio *folio,
 		VM_WARN_ON_ONCE(old_gen >= MAX_NR_GENS);
 		VM_WARN_ON_ONCE(new_gen >= MAX_NR_GENS);
 		walk->batched++;
-		walk->nr_pages[old_gen][type][zone] -= delta;
-		walk->nr_pages[new_gen][type][zone] += delta;
+		if (old_gen)
+			walk->nr_pages[old_gen][type][zone] -= delta;
+		if (new_gen)
+			walk->nr_pages[new_gen][type][zone] += delta;
 	}
 
 	/* active/inactive counter update */
 	if (lru_refs_is_active(old_refs) != lru_refs_is_active(new_refs)) {
-		walk->nr_activated[type][zone] +=
+		walk->nr_pages[0][type][zone] +=
 			lru_refs_is_active(new_refs) ? delta : -delta;
 		walk->batched++;
 	}
@@ -3710,27 +3718,29 @@ static void reset_batch_size(struct lru_gen_mm_walk *walk)
 
 	walk->batched = 0;
 
-	for_each_gen_type_zone(gen, type, zone) {
-		int delta = walk->nr_pages[gen][type][zone];
-
-		if (!delta)
-			continue;
-
-		walk->nr_pages[gen][type][zone] = 0;
-		atomic_long_add(delta, &lrugen->nr_pages[gen][type][zone]);
-	}
-
-	/* apply batched active/inactive updates */
 	for (type = 0; type < ANON_AND_FILE; type++) {
 		for (zone = 0; zone < MAX_NR_ZONES; zone++) {
 			enum lru_list lru = type * LRU_INACTIVE_FILE;
-			int delta = walk->nr_activated[type][zone];
+			int delta = walk->nr_pages[0][type][zone];
+			long first = 0;
+
+			for (gen = 1; gen < MAX_NR_GENS; gen++) {
+				int pages = walk->nr_pages[gen][type][zone];
+
+				if (!pages)
+					continue;
+				walk->nr_pages[gen][type][zone] = 0;
+				first -= pages;
+				lru_gen_add_pages(&lrugen->nr_pages[gen][type][zone], pages);
+			}
+			if (first)
+				lru_gen_add_pages(&lrugen->nr_pages[0][type][zone], first);
 
 			if (delta) {
 				__update_lru_size(lruvec, lru + LRU_ACTIVE,
 						  zone, delta);
 				__update_lru_size(lruvec, lru, zone, -delta);
-				walk->nr_activated[type][zone] = 0;
+				walk->nr_pages[0][type][zone] = 0;
 			}
 		}
 	}
@@ -4262,7 +4272,6 @@ static void clear_mm_walk(void)
 
 	VM_WARN_ON_ONCE(walk && memchr_inv(walk->nr_pages, 0, sizeof(walk->nr_pages)));
 	VM_WARN_ON_ONCE(walk && memchr_inv(walk->mm_stats, 0, sizeof(walk->mm_stats)));
-	VM_WARN_ON_ONCE(walk && memchr_inv(walk->nr_activated, 0, sizeof(walk->nr_activated)));
 
 	current->reclaim_state->mm_walk = NULL;
 
@@ -4344,8 +4353,8 @@ static bool inc_min_seq(struct lruvec *lruvec, int type, int swappiness)
 		}
 		flush_lru_batch(head, &batch_end, target_list);
 
-		atomic_long_sub(delta, &lrugen->nr_pages[old_gen][type][zone]);
-		atomic_long_add(delta, &lrugen->nr_pages[target_gen][type][zone]);
+		lru_gen_add_pages(&lrugen->nr_pages[old_gen][type][zone], -delta);
+		lru_gen_add_pages(&lrugen->nr_pages[target_gen][type][zone], delta);
 		if (!remaining)
 			return false;
 	}
@@ -4530,7 +4539,7 @@ static inline unsigned long lruvec_gen_size(struct lru_gen_folio *lrugen,
 	unsigned long size = 0;
 
 	for (int zone = 0; zone < max_zone; zone++)
-		size += max(atomic_long_read(&lrugen->nr_pages[gen][type][zone]), 0L);
+		size += max(READ_ONCE(lrugen->nr_pages[gen][type][zone]), 0L);
 
 	return size;
 }
@@ -5034,7 +5043,7 @@ static void __lru_gen_reparent_memcg(struct lruvec *child_lruvec, struct lruvec 
 	 * so the read/set/add operations below are safe.
 	 */
 	for (gen = 0; gen < MAX_NR_GENS; gen++) {
-		long nr_pages = atomic_long_read(&child_lrugen->nr_pages[gen][type][zone]);
+		long nr_pages = READ_ONCE(child_lrugen->nr_pages[gen][type][zone]);
 
 		/* Assuming that child pages are colder than parent pages */
 		list_splice_tail_init(&child_lrugen->folios[gen][type][zone],
@@ -5044,8 +5053,8 @@ static void __lru_gen_reparent_memcg(struct lruvec *child_lruvec, struct lruvec 
 		if (!nr_pages)
 			continue;
 
-		atomic_long_set(&child_lrugen->nr_pages[gen][type][zone], 0);
-		atomic_long_add(nr_pages, &parent_lrugen->nr_pages[gen][type][zone]);
+		WRITE_ONCE(child_lrugen->nr_pages[gen][type][zone], 0);
+		lru_gen_add_pages(&parent_lrugen->nr_pages[gen][type][zone], nr_pages);
 	}
 }
 
