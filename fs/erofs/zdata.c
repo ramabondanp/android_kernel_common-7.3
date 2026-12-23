@@ -6,7 +6,7 @@
  */
 #include "compress.h"
 #include <linux/psi.h>
-#include <linux/mm_inline.h>
+#include <linux/lru_refs.h>
 #include <linux/cpuhotplug.h>
 #include <trace/events/erofs.h>
 

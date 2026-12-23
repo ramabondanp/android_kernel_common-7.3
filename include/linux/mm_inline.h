@@ -5,6 +5,7 @@
 #include <linux/atomic.h>
 #include <linux/huge_mm.h>
 #include <linux/mm_types.h>
+#include <linux/lru_refs.h>
 #include <linux/swap.h>
 #include <linux/string.h>
 #include <linux/userfaultfd_k.h>
@@ -240,37 +241,6 @@ static inline void lru_set_refs_flags(unsigned long *flags, unsigned int refs)
 }
 
 /**
- * lru_get_refs_flags - Return LRU referenced / access count from folio flags.
- * @flags: folio flags
- *
- * Reads the LRU referenced count set by lru_set_refs_flags().
- */
-static inline unsigned int lru_get_refs_flags(unsigned long flags)
-{
-	unsigned int refs;
-
-	/* Decode the per-folio reference state. */
-	refs  = !!(flags & BIT(PG_referenced));
-	refs |= !!(flags & BIT(PG_workingset)) << 1;
-	refs |= ((flags & LRU_REFS_MASK) >> LRU_REFS_PGOFF) << 2;
-	return refs;
-}
-
-static inline unsigned int folio_lru_refs(const struct folio *folio)
-{
-	return lru_get_refs_flags(READ_ONCE(*const_folio_flags(folio, 0)));
-}
-
-/*
- * Referenced at least twice. Unlike lru_refs_is_active() this is not
- * bounds-checked: folio_inc_lru_refs() evaluates refs unclamped.
- */
-static inline bool lru_refs_is_workingset(unsigned int refs)
-{
-	return refs >= LRU_REFS_WORKINGSET;
-}
-
-/**
  * __folio_set_lru_refs - Set a folio's LRU refs.
  * @folio: the folio
  * @refs: the new referenced count (0 .. LRU_REFS_MAX)
@@ -324,21 +294,6 @@ static inline void folio_migrate_lru_refs(struct folio *new, const struct folio 
 	VM_WARN_ON_ONCE_FOLIO(folio_test_lru(old), old);
 	VM_WARN_ON_ONCE_FOLIO(folio_test_lru(new), new);
 	__folio_set_lru_refs(new, folio_lru_refs(old));
-}
-
-/**
- * folio_test_workingset - Test if a folio is in the workingset.
- * @folio: the folio
- *
- * A folio is workingset when its LRU refs count reaches
- * LRU_REFS_WORKINGSET. Under the classical LRU flag encoding,
- * this is just testing the PG_workingset bit.
- *
- * Return: true if the folio is workingset.
- */
-static __always_inline bool folio_test_workingset(const struct folio *folio)
-{
-	return lru_refs_is_workingset(folio_lru_refs(folio));
 }
 
 #ifdef CONFIG_LRU_GEN
