@@ -21,6 +21,7 @@
 #include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/mm.h>
+#include <linux/sizes.h>
 
 #include "internal.h"
 #include "ram_internal.h"
@@ -916,6 +917,25 @@ static inline void ramoops_unregister_dummy(void)
 	dummy = NULL;
 }
 
+/*
+ * The X6871 bootloader always passes the same layout on the command line, and
+ * its arguments come after CONFIG_CMDLINE, so the sizes cannot be overridden
+ * there. Its 256K console zone is too small to hold a full boot. Move 256K
+ * from pmsg to the console, keeping their sum so that the dump, console and
+ * ftrace zones all start at the same address as before. Any other layout is
+ * left alone.
+ */
+static void __init ramoops_grow_x6871_console(void)
+{
+	if (mem_name || mem_address != 0x48090000 || mem_size != 0xe0000 ||
+	    ramoops_console_size != SZ_256K || ramoops_pmsg_size != SZ_512K)
+		return;
+
+	ramoops_console_size = SZ_512K;
+	ramoops_pmsg_size = SZ_256K;
+	pr_info("console zone grown to 512K, pmsg zone reduced to 256K\n");
+}
+
 static void __init ramoops_register_dummy(void)
 {
 	struct ramoops_platform_data pdata;
@@ -939,6 +959,8 @@ static void __init ramoops_register_dummy(void)
 		return;
 
 	pr_info("using module parameters\n");
+
+	ramoops_grow_x6871_console();
 
 	memset(&pdata, 0, sizeof(pdata));
 	pdata.mem_size = mem_size;
