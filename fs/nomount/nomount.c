@@ -1973,12 +1973,30 @@ static void nm_reclaim(struct work_struct *work)
     }
 }
 
+/*
+ * Unused dentries keep their virtual inodes cached, and each of those holds
+ * a reference to its backing mount. Prune them so that mount can go away.
+ * Only superblocks with the evict hook have virtual inodes to prune. A kernfs
+ * entry has no hooks and may outlive its superblock, so never touch that one.
+ */
+static void nm_shrink_virtual_dentries(void)
+{
+    struct nm_sop *nm_sop;
+
+    mutex_lock(&nm_mutex);
+    list_for_each_entry(nm_sop, &nm_sb_list, list)
+        if (nm_sop->fake_sop.evict_inode == nm_hijacked_evict_inode)
+            shrink_dcache_sb(nm_sop->sb);
+    mutex_unlock(&nm_mutex);
+}
+
 static void nm_shutdown_release(void)
 {
     if (READ_ONCE(nm_shutdown_released)) return;
     WRITE_ONCE(nm_shutdown_released, true);
     nm_clear_state(NM_CLEAR_UIDS | NM_CLEAR_RULES);
     flush_work(&nm_reclaim_work);
+    nm_shrink_virtual_dentries();
 }
 
 
