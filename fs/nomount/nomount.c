@@ -405,7 +405,7 @@ static int nm_cached_inode_test(struct inode *inode, void *data)
 }
 
 /** Path rebinding **/
-static int nm_rebind_path(struct nm_rule_info *rule_info)
+static int nm_rebind_path(struct inode *dir, struct nm_rule_info *rule_info)
 {
     struct dentry *dentry = rule_info->r_path.dentry;
     struct inode *old_inode = READ_ONCE(dentry->d_inode), *new_inode;
@@ -436,7 +436,9 @@ static int nm_rebind_path(struct nm_rule_info *rule_info)
         return -ENOENT;
     }
 
-    new = nm_lookup_one_len_unlocked(name, parent, len);
+    /* The VFS already holds dir->i_rwsem here, do not take it again. */
+    if (d_inode(parent) == dir) new = nm_lookup_one_len(name, parent, len);
+    else new = nm_lookup_one_len_unlocked(name, parent, len);
     dput(parent);
     if (IS_ERR(new)) return PTR_ERR(new);
 
@@ -462,7 +464,7 @@ static struct dentry *nm_materialize_rule(struct inode *dir, struct dentry *dent
     if (rule_info->flags & NM_FLAG_WHITEOUT) goto negative_dentry;
     if (flags & LOOKUP_RENAME_TARGET) { res = ERR_PTR(-EPERM); goto out; }
     if (rule_info->r_path.dentry && !rule_info->backing_child) {
-        int err = nm_rebind_path(rule_info);
+        int err = nm_rebind_path(dir, rule_info);
         if (err) goto negative_dentry;
     }
 

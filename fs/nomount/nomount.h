@@ -363,8 +363,10 @@ struct nm_del_hdr {
 #endif
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 16, 0)
+# define nm_lookup_one_len(name, dentry, len) lookup_one(&nop_mnt_idmap, &(struct qstr)QSTR_INIT((name), (len)), dentry)
 # define nm_lookup_one_len_unlocked(name, dentry, len) lookup_one_unlocked(&nop_mnt_idmap, &(struct qstr)QSTR_INIT((name), (len)), dentry)
 #else
+# define nm_lookup_one_len lookup_one_len
 # define nm_lookup_one_len_unlocked lookup_one_len_unlocked
 #endif
 
