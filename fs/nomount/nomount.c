@@ -632,16 +632,8 @@ static int nm_iterate_view(struct file *file, struct dir_context *ctx, const str
         ctx->pos = nm_pack_pos(0, 0);
         goto emit_virtual;
     }
-    if (unlikely(uid_blocked || !dir_node))
+    if (unlikely(uid_blocked || !dir_node || !rcu_access_pointer(dir_node->children)))
         return nm_call_iterate(real_file, ctx, fop);
-
-    if (dir_node && READ_ONCE(dir_node->needs_proxy_count) == 0) {
-        loff_t prev_pos = ctx->pos;
-        res = nm_call_iterate(real_file, ctx, fop);
-        if (res < 0 || ctx->pos != prev_pos) return res;
-        ctx->pos = nm_pack_pos(0, 0);
-        goto emit_virtual;
-    }
 
     struct nm_proxy_ctx proxy_ctx = {
         .ctx.actor = nm_actor_proxy, .ctx.pos = ctx->pos, .orig_ctx = ctx,
@@ -1718,20 +1710,6 @@ static bool nm_rules_need_readdir(struct nm_node *node, struct nm_rule_array *ru
     return false;
 }
 
-static inline bool nm_node_needs_proxy(struct nm_node *node, struct nm_rule_array *rules)
-{
-    if (!rules) return false;
-    for (int i = 0; i < rules->count; i++) {
-        struct nm_rule *r = &rules->rules[i];
-        if (r->flags & (NM_FLAG_WHITEOUT | NM_FLAG_IS_DIR)) return true;
-        if (r->r_path.dentry) {
-            struct inode *inode = d_backing_inode(r->r_path.dentry);
-            if (inode && !S_ISREG(inode->i_mode)) return true;
-        }
-    }
-    return false;
-}
-
 static void nm_put_pinned_path_locked(struct nm_node *node)
 {
     if (node->pinned_path.dentry) {
@@ -1747,7 +1725,6 @@ static void nm_publish_child_view_locked(struct nm_node *node, struct nm_child_a
     rcu_assign_pointer(node->children, children);
     if (!children) {
         WRITE_ONCE(node->readdir_count, 0);
-        WRITE_ONCE(node->needs_proxy_count, 0);
         nm_put_pinned_path_locked(node);
     }
     if (old) kfree_rcu(old, rcu);
@@ -1779,8 +1756,6 @@ static int nm_inject_child_locked(struct nm_node *parent, struct nm_node *child_
     atomic_inc(&parent->refs);
     if (nm_rules_need_readdir(child_node, rcu_dereference_protected(child_node->rules, lockdep_is_held(&nm_mutex))))
         WRITE_ONCE(parent->readdir_count, parent->readdir_count + 1);
-    if (nm_node_needs_proxy(child_node, rcu_dereference_protected(child_node->rules, lockdep_is_held(&nm_mutex))))
-        WRITE_ONCE(parent->needs_proxy_count, parent->needs_proxy_count + 1);
     nm_publish_child_view_locked(parent, array);
     return 0;
 }
@@ -1817,8 +1792,6 @@ static struct nm_node *nm_delete_child_locked(struct nm_node *node, bool clear)
     nm_publish_child_view_locked(parent, array);
     if (array && nm_rules_need_readdir(node, rcu_dereference_protected(node->rules, lockdep_is_held(&nm_mutex))))
         WRITE_ONCE(parent->readdir_count, parent->readdir_count - 1);
-    if (array && nm_node_needs_proxy(node, rcu_dereference_protected(node->rules, lockdep_is_held(&nm_mutex))))
-        WRITE_ONCE(parent->needs_proxy_count, parent->needs_proxy_count - 1);
     return parent;
 }
 
@@ -1861,14 +1834,10 @@ static void nm_publish_rules_locked(struct nm_node *node, struct nm_rule_array *
     struct nm_node *parent = node->parent;
     bool before = nm_rules_need_readdir(node, old);
     bool after = nm_rules_need_readdir(node, array);
-    bool proxy_before = nm_node_needs_proxy(node, old);
-    bool proxy_after = nm_node_needs_proxy(node, array);
 
     if (parent && !before && after) WRITE_ONCE(parent->readdir_count, parent->readdir_count + 1);
-    if (parent && !proxy_before && proxy_after) WRITE_ONCE(parent->needs_proxy_count, parent->needs_proxy_count + 1);
     rcu_assign_pointer(node->rules, array);
     if (parent && before && !after) WRITE_ONCE(parent->readdir_count, parent->readdir_count - 1);
-    if (parent && proxy_before && !proxy_after) WRITE_ONCE(parent->needs_proxy_count, parent->needs_proxy_count - 1);
     if (old && old != &nm_virtual_parent_rules) nm_retire_array_locked(old);
 }
 
