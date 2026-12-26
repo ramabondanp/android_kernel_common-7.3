@@ -696,21 +696,23 @@ static int nm_hijacked_iterate_dir(struct file *file, struct dir_context *ctx)
     orig_fop = rcu_dereference(file->f_op);
     if ((nm_fop = nm_get_nm_fop(orig_fop))) {
         orig_fop = nm_fop->orig_fop;
-        if ((n = rcu_dereference(nm_fop->node)) && rcu_access_pointer(n->children) && (READ_ONCE(n->readdir_count) || nm_is_virtual_pos(ctx->pos)))
+        /* A new rule can replace this node while the iterator sleeps: pin it. */
+        if ((n = rcu_dereference(nm_fop->node)) && rcu_access_pointer(n->children) &&
+            (READ_ONCE(n->readdir_count) || nm_is_virtual_pos(ctx->pos)) && atomic_inc_not_zero(&n->refs))
             dir_node = n;
+    }
+    if (dir_node && unlikely(dir_node->flags & NM_NODE_HAS_OPAQUE)) {
+        uid_t fsuid = current_fsuid().val;
+        struct nm_rule *rule = nm_is_uid_blocked_rcu(fsuid) ? NULL : nm_select_rule(dir_node, fsuid);
+        opaque = rule && (rule->flags & NM_FLAG_OPAQUE);
     }
     rcu_read_unlock();
 
     if (unlikely(!orig_fop || !dir_node))
         return orig_fop ? nm_call_iterate(file, ctx, orig_fop) : -ENOTDIR;
 
-    if (unlikely(dir_node->flags & NM_NODE_HAS_OPAQUE)) {
-        struct nm_rule *rule;
-        uid_t fsuid = current_fsuid().val;
-        if (!nm_is_uid_blocked(fsuid) && (rule = nm_select_rule(dir_node, fsuid)) && (rule->flags & NM_FLAG_OPAQUE))
-            opaque = true;
-    }
     res = nm_iterate_view(file, ctx, orig_fop, dir_node, true, opaque);
+    nm_node_put(dir_node);
     return res;
 }
 
