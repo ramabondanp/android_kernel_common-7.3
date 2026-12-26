@@ -2082,6 +2082,20 @@ static void nm_prepare_native_file(struct nm_node *node, struct nm_node *parent_
     path_put(&path);
 }
 
+/*
+ * A lookup that raced with rule removal can publish a dentry before its
+ * d_revalidate hook is set, so kern_path() may still return the directory of
+ * a retired node. Such a node has no rules and must not get new children.
+ */
+static bool nm_is_stale_virtual_dir(struct inode *inode)
+{
+    struct nm_inode_info *info;
+
+    if (inode->i_op != &nm_dir_iops) return false;
+    info = READ_ONCE(inode->i_private);
+    return info && info->node && !rcu_access_pointer(info->node->rules);
+}
+
 /** Virtual topology generation **/
 static int nm_generate_virtual_topology(struct nm_node *target, unsigned int uid)
 {
@@ -2149,6 +2163,10 @@ static int nm_generate_virtual_topology(struct nm_node *target, unsigned int uid
             target->path[p_len] = '\0';
             found = kern_path(target->path, LOOKUP_FOLLOW, &path);
             target->path[p_len] = saved;
+        }
+        if (!found && nm_is_stale_virtual_dir(d_backing_inode(path.dentry))) {
+            path_put(&path);
+            found = -ENOENT;
         }
         if (!found) {
             struct inode *inode = d_backing_inode(path.dentry);
