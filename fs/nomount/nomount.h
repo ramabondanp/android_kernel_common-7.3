@@ -198,9 +198,6 @@ static __always_inline bool nm_uid_bloom_test(struct nm_uid_array *arr, uid_t ui
 }
 
 /*** Operaction Vectors ***/
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 16, 0)
-static const struct file_operations nm_file_fops_mmap_prepare;
-#endif
 static const struct file_operations nm_file_fops;
 static const struct inode_operations nm_file_iops;
 static const struct file_operations nm_dir_fops;

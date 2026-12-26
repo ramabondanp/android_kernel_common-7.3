@@ -166,11 +166,7 @@ static void nm_init_prealloc_inode(struct inode *inode, struct nm_inode_info *in
         inode->i_mapping = r_inode->i_mapping;
         inode->i_generation = r_inode->i_generation;
         inode->i_op = (!S_ISDIR(r_inode->i_mode)) ? &nm_file_iops : &nm_dir_iops;
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 16, 0)
-        inode->i_fop = S_ISDIR(r_inode->i_mode) ? &nm_dir_fops : ((r_inode->i_fop && r_inode->i_fop->mmap_prepare) ? &nm_file_fops_mmap_prepare : &nm_file_fops);
-#else
         inode->i_fop = S_ISDIR(r_inode->i_mode) ? &nm_dir_fops : &nm_file_fops;
-#endif
         inode->i_flags |= (r_inode->i_flags & (S_IMMUTABLE | S_SYNC | S_DIRSYNC | S_APPEND | S_VERITY));
         info->direct_ok = nm_is_direct_fs_supported(r_inode->i_sb);
     } else {
@@ -1064,6 +1060,31 @@ static ssize_t nm_splice_write(struct pipe_inode_info *pipe, struct file *out,
     return real_file->f_op->splice_write(pipe, real_file, ppos, len, flags);
 }
 
+static int nm_mmap(struct file *file, struct vm_area_struct *vma)
+{
+    struct file *real_file = file->private_data;
+
+    if (!real_file || (vma->vm_flags & (VM_SHARED | VM_MAYWRITE)) != (VM_SHARED | VM_MAYWRITE))
+        return generic_file_mmap(file, vma);
+
+    /*
+     * A write fault has to reserve blocks and dirty the folio through the
+     * backing filesystem. Its handler takes the inode from vma->vm_file,
+     * so the mapping must reference the backing file, as in overlayfs.
+     */
+    if (!real_file->f_op->mmap
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 16, 0)
+        && !real_file->f_op->mmap_prepare
+#endif
+    ) return -ENODEV;
+    vma_set_file(vma, real_file);
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 16, 0)
+    return vfs_mmap(real_file, vma);
+#else
+    return real_file->f_op->mmap(real_file, vma);
+#endif
+}
+
 static int nm_fsync(struct file *file, loff_t start, loff_t end, int datasync)
 {
     struct file *real_file = file->private_data;
@@ -1316,25 +1337,6 @@ static const struct dentry_operations nm_dops = {
 };
 
 /** Ops tables **/
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 16, 0)
-static const struct file_operations nm_file_fops_mmap_prepare = {
-    .owner = THIS_MODULE,
-    .llseek = nm_llseek,
-    .open = nm_open,
-    .release = nm_release,
-    .read_iter = nm_read_iter,
-    .write_iter = nm_write_iter,
-    .mmap_prepare = generic_file_mmap_prepare,
-    .unlocked_ioctl = nm_unlocked_ioctl,
-#ifdef CONFIG_COMPAT
-    .compat_ioctl = nm_compat_ioctl,
-#endif
-    .splice_read = nm_splice_read,
-    .splice_write = nm_splice_write,
-    .fsync = nm_fsync,
-};
-#endif
-
 static const struct file_operations nm_file_fops = {
     .owner = THIS_MODULE,
     .llseek = nm_llseek,
@@ -1342,7 +1344,7 @@ static const struct file_operations nm_file_fops = {
     .release = nm_release,
     .read_iter = nm_read_iter,
     .write_iter = nm_write_iter,
-    .mmap = generic_file_mmap,
+    .mmap = nm_mmap,
     .unlocked_ioctl = nm_unlocked_ioctl,
 #ifdef CONFIG_COMPAT
     .compat_ioctl = nm_compat_ioctl,
